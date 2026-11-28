@@ -107,7 +107,7 @@ sizes are relative to the native parent text size, not a fixed desktop font.
 
 - **Title:** identifies QuotaBar at the top of its popup.
 - **Heading:** distinguishes provider sections without adding decorated labels.
-- **Provider label:** gives Claude and Codex modest emphasis in the panel.
+- **Provider label:** gives Claude, Codex and Antigravity modest emphasis in the panel.
 - **Number:** requests tabular numerals for changing percentages.
 - **Secondary label:** distinguishes reset times, freshness and supporting text.
 - **Demo label:** is small, bold and attention colored; synthetic data also has
@@ -122,13 +122,20 @@ the relative hierarchy already evidenced in the implementation.
 ## Layout
 
 The panel uses a horizontal group for each provider, identified by an 18px
-symbolic logo. Each quota is its own group with `quota` spacing. Claude has
-separate 5h and 7g labels, meters, percentages and countdowns; Codex has one
-meter, preferring the actual weekly window when available. Textual provider
-names can replace logos; compact fallback names remain `Cl` and `Cx`. Inline
-labels keep their full natural width without ellipsizing. The Claude window selector chooses both, five-hour-only, or weekly-only; the
-legacy weekly preference remains readable for upgrades. No missing window is invented. The indicator can be placed at the left, center or right of the panel.
-When both providers are hidden, the button retains the `QuotaBar` fallback label.
+symbolic logo (falling back to compact text if an SVG asset is absent). Each
+quota is its own group with `quota` spacing. Claude has separate 5h and 7g
+labels, meters, percentages and countdowns; Codex has one meter, preferring the
+actual weekly window when available; Antigravity is optional (disabled by
+default), defaults to weekly-only in the panel with a monochrome mark for Gemini,
+and offers an optional second inline group (`show-antigravity-partner`) using the
+Antigravity mark in Claude orange (`#d97757`) for its Claude/GPT partner pool,
+while exposing both pools in the popup. Textual provider names can replace logos;
+compact fallback names remain `Cl`, `Cx`, `Ag` and `Ag·3P`. Inline labels keep
+their full natural width without ellipsizing. Window selectors for Claude and
+Antigravity choose both, five-hour-only, or weekly-only; the legacy Claude
+weekly preference remains readable for upgrades. No missing window is invented.
+The indicator can be placed at the left, center or right of the panel. When all
+providers are hidden, the button retains the `QuotaBar` fallback label.
 
 Popup quota windows stack a label/value row, meter and reset line. Each window
 has a minimum width matching its popup meter, uses `window` spacing and

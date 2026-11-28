@@ -1,6 +1,6 @@
 <p align="center"><img src="packaging/quotabar.svg" width="72" alt="QuotaBar"></p>
 <h1 align="center">QuotaBar</h1>
-<p align="center">Your Claude and Codex quotas, right in the GNOME top bar.</p>
+<p align="center">Your Claude, Codex, and Antigravity quotas, right in the GNOME top bar.</p>
 <p align="center">
   <a href="https://github.com/akkaz/quotabar/releases/latest"><img src="https://img.shields.io/github/v/release/akkaz/quotabar" alt="Latest release"></a>
   <a href="https://github.com/akkaz/quotabar/actions/workflows/ci.yml"><img src="https://github.com/akkaz/quotabar/actions/workflows/ci.yml/badge.svg" alt="Build and tests"></a>
@@ -90,6 +90,7 @@ then log out and back in after installation.
 
 - **Claude:** choose **5 hours**, **weekly only**, or **both** in the panel.
 - **Codex:** one meter, using the weekly limit when the account provides one.
+- **Antigravity:** optional (disabled by default in Appearance), choosing **weekly only** (default), **5 hours**, or **both** in the panel, with Gemini and Claude/GPT pools in the detailed menu and an optional orange second indicator in the panel for Claude/GPT partner models.
 - **Provider logos**, percentages, and a countdown to the next reset.
 - **A detailed menu** with larger meters, matching tints, model-specific limits
   when available, and the age of the last successful reading.
@@ -115,13 +116,18 @@ accounts that expose only one. The popup always labels its numbers as **used**.
 
 ## Connect your accounts
 
-Install the official [Codex CLI](https://developers.openai.com/codex/cli/) and/or
-[Claude Code](https://code.claude.com/docs/en/setup). In QuotaBar settings, click
-**“Collega”** beside the provider. This opens the official CLI in a terminal and
-its browser login flow. Complete any verification there, then refresh the quotas.
+Install the official [Codex CLI](https://developers.openai.com/codex/cli/),
+[Claude Code](https://code.claude.com/docs/en/setup), and/or
+[Antigravity CLI (`agy` ≥ 1.1.11)](https://antigravity.google/product/antigravity-cli).
+In QuotaBar settings, click **“Collega”** beside the provider. This opens the
+official CLI in a terminal and its browser login flow. Complete any verification
+there, then refresh the quotas. Clicking **“Collega”** on Antigravity also enables
+it in the panel.
 
 QuotaBar uses **subscription accounts**, rather than metered API keys. There is
-no QuotaBar account, proxy service, or separate credential store.
+no QuotaBar account, proxy service, or separate credential store. Antigravity
+tracks only the Antigravity quota pool (`agy` / Antigravity App / IDE), which is
+separate from Gemini Chat (`gemini.google.com`) and Gemini CLI (`@google/gemini-cli`).
 
 ### How fresh are the numbers?
 
@@ -129,6 +135,7 @@ no QuotaBar account, proxy service, or separate credential store.
 | --- | --- | --- |
 | Codex | 60 seconds | Official local app-server account protocol |
 | Claude | 180 seconds | Read-only, undocumented OAuth usage endpoint |
+| Antigravity | 180 seconds | Official `agy -p /usage --output-format json` (read-only, zero inference) |
 
 Countdowns update locally every 10 seconds. Usage is polled, not pushed. Manual
 refresh respects minimum request intervals and provider backoff after errors.
@@ -139,13 +146,21 @@ Readings are account-wide: usage on another computer or VM is included by the
 provider. Failed or stale readings never display old percentages as current.
 When Claude Code renews its login, QuotaBar detects the credential-file change
 and retries an authentication failure without waiting for the old backoff.
-Provider HTTP 429 backoff still applies. Claude's interval can be set to 60
-seconds in preferences; polling is not instantaneous server push.
+Provider HTTP 429 backoff still applies. Claude and Antigravity intervals can be
+set down to 60 seconds in preferences; polling is not instantaneous server push.
 
 **Claude integration:** its usage endpoint is not a documented public API and
 may change or stop accepting this client. QuotaBar reads the Claude Code session
 without rewriting or refreshing its credentials. If that session expires, open
-Claude Code or sign in again. The providers' own authentication and usage terms
+Claude Code or sign in again.
+
+**Antigravity integration:** QuotaBar checks saved authentication via a read-only
+`agy acp --disable-telemetry` (`initialize` + `session/list`) pre-check so background
+reads never open a browser login, then runs `agy --log-file /dev/null -p /usage --output-format json`
+with `AGY_CLI_DISABLE_AUTO_UPDATE=true` and session-only `disableSlashCommands: false`.
+No conversations or model calls are made, and CLI settings/status lines remain untouched.
+`agy -p` respects the account telemetry setting configured in `agy /config`; QuotaBar
+adds no telemetry of its own. The providers' own authentication and usage terms
 still apply; QuotaBar is an independent project.
 
 ## Privacy and behavior
@@ -162,8 +177,9 @@ still apply; QuotaBar is an independent project.
 
 Codex reads use `initialize`, `account/read`, and `account/rateLimits/read`
 through a short-lived `codex app-server` process. Claude uses
-`https://api.anthropic.com/api/oauth/usage`. See [VALIDATION.md](docs/VALIDATION.md)
-for implementation and verification details.
+`https://api.anthropic.com/api/oauth/usage`. Antigravity uses a read-only
+`agy acp` auth pre-check (`session/list`) followed by `agy -p /usage --output-format json`.
+See [VALIDATION.md](docs/VALIDATION.md) for implementation and verification details.
 
 ## Updates and troubleshooting
 
@@ -232,7 +248,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and the [changelog](CHANGELOG.md).
 
 [MIT](LICENSE) for QuotaBar code. Provider marks are separately attributed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); their trademark rights belong to
-the respective owners. This project is not affiliated with OpenAI or Anthropic.
+the respective owners. This project is not affiliated with OpenAI, Anthropic, or Google.
 
 QuotaBar is an original implementation. [AI Limits](https://github.com/ilysenko/ai-limits-gnome)
 was consulted as a technical reference for response schemas and polling behavior;

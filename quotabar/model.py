@@ -106,3 +106,46 @@ def normalize_claude(raw, plan=None):
                 if item:
                     extra.append(item)
     return {"windows": windows, "extra": extra, "plan": plan}
+
+
+def normalize_antigravity(raw, plan=None):
+    if not isinstance(raw, dict):
+        raw = {}
+    buckets = {}
+    groups = raw.get("groups") or []
+    if isinstance(groups, list):
+        for group in groups:
+            if not isinstance(group, dict):
+                continue
+            items = group.get("buckets") or []
+            if not isinstance(items, list):
+                continue
+            for bucket in items:
+                if isinstance(bucket, dict) and isinstance(bucket.get("id"), str):
+                    buckets[bucket["id"]] = bucket
+
+    def build(specs):
+        result = []
+        for raw_id, key, label, minutes in specs:
+            bucket = buckets.get(raw_id)
+            if not isinstance(bucket, dict) or bucket.get("disabled") is True:
+                continue
+            fraction = number(bucket.get("remaining_fraction"))
+            if fraction is None:
+                continue
+            used = (1.0 - min(1.0, max(0.0, fraction))) * 100.0
+            item = window(key, label, used, bucket.get("reset_time"), minutes)
+            if item:
+                result.append(item)
+        return result
+
+    windows = build((
+        ("gemini-5h", "five_hour", "5h", 300),
+        ("gemini-weekly", "seven_day", "7g", 10080),
+    ))
+    extra = build((
+        ("3p-5h", "3p:five_hour", "Claude/GPT · 5h", 300),
+        ("3p-weekly", "3p:seven_day", "Claude/GPT · 7g", 10080),
+    ))
+    clean_plan = str(plan).strip()[:40] if isinstance(plan, str) and plan.strip() else None
+    return {"windows": windows, "extra": extra, "plan": clean_plan}

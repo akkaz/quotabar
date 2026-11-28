@@ -44,6 +44,14 @@ export default class Probe extends Extension {
             try {
                 const button = Main.panel.statusArea['quotabar@akkaz.dev'];
                 if (button) {
+                    const panelLabels = [];
+                    const collectPanel = actor => {
+                        if (actor instanceof St.Label)
+                            panelLabels.push(actor.text);
+                        for (const child of actor.get_children())
+                            collectPanel(child);
+                    };
+                    collectPanel(button);
                     button.menu.open();
                     const labels = [];
                     const visit = actor => {
@@ -55,8 +63,12 @@ export default class Probe extends Extension {
                     visit(button.menu.actor);
                     if (labels.some(text => text.includes('dimostrativi')) &&
                         labels.includes('Claude') && labels.includes('Codex') &&
-                        labels.some(text => text.includes('44%'))) {
-                        write({ok: true, labels});
+                        labels.includes('Antigravity') &&
+                        labels.some(text => text.includes('44%')) &&
+                        labels.some(text => text.includes('19%')) &&
+                        panelLabels.includes('19%') &&
+                        panelLabels.includes('9%')) {
+                        write({ok: true, panelLabels, labels});
                         this._source = 0;
                         return GLib.SOURCE_REMOVE;
                     }
@@ -80,6 +92,8 @@ export default class Probe extends Extension {
 EOF
 
 /usr/bin/gsettings --schemadir "$extension/schemas" set org.gnome.shell.extensions.quotabar demo-mode true
+/usr/bin/gsettings --schemadir "$extension/schemas" set org.gnome.shell.extensions.quotabar show-antigravity true
+/usr/bin/gsettings --schemadir "$extension/schemas" set org.gnome.shell.extensions.quotabar show-antigravity-partner true
 /usr/bin/gsettings set org.gnome.shell disable-user-extensions false
 /usr/bin/gsettings set org.gnome.shell enabled-extensions "['$uuid', 'quotabar-smoke@test.invalid']"
 shell_args=(--headless --wayland --virtual-monitor 1280x720)

@@ -8,9 +8,10 @@ import urllib.error
 from pathlib import Path
 from unittest.mock import patch
 
-from quotabar.cache import claude_auth_revision, display_provider, read_cache, snapshot, update_provider
-from quotabar.model import normalize_claude, normalize_codex, window
-from quotabar.providers import CodexRPC, NoRedirect, ProviderError, fetch_claude
+from quotabar.cache import (antigravity_auth_revision, claude_auth_revision,
+                            display_provider, read_cache, snapshot, update_provider)
+from quotabar.model import normalize_antigravity, normalize_claude, normalize_codex, window
+from quotabar.providers import AntigravityACP, CodexRPC, NoRedirect, ProviderError, fetch_antigravity, fetch_claude
 
 
 class Normalization(unittest.TestCase):
@@ -47,6 +48,39 @@ class Normalization(unittest.TestCase):
         result = normalize_claude({"five_hour": {"utilization": 40},
                                    "limits": [None, {"scope": []}, {"scope": {"model": "bad"}}]})
         self.assertEqual(result["windows"][0]["used"], 40)
+        self.assertEqual(result["extra"], [])
+
+    def test_antigravity_pro_buckets_and_epoch_zero_reset(self):
+        result = normalize_antigravity({"groups": [
+            {"name": "Gemini Models", "buckets": [
+                {"id": "gemini-weekly", "remaining_fraction": 0.9, "reset_time": "2026-12-03T13:04:04Z"},
+                {"id": "gemini-5h", "remaining_fraction": 0.75, "reset_time": "2026-11-28T20:39:55Z"},
+            ]},
+            {"name": "Claude and GPT models", "buckets": [
+                {"id": "3p-weekly", "remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z"},
+                {"id": "3p-5h", "remaining_fraction": 0.0, "reset_time": "2026-11-28T20:39:55Z"},
+            ]},
+        ]})
+        self.assertEqual([(w["id"], w["label"], round(w["used"], 1)) for w in result["windows"]],
+                         [("five_hour", "5h", 25.0), ("seven_day", "7g", 10.0)])
+        self.assertEqual([(w["id"], w["label"], round(w["used"], 1)) for w in result["extra"]],
+                         [("3p:five_hour", "Claude/GPT · 5h", 100.0), ("3p:seven_day", "Claude/GPT · 7g", 0.0)])
+        self.assertIsNone(result["extra"][1]["resets_at"])
+        self.assertGreater(result["windows"][0]["resets_at"], 0)
+
+    def test_antigravity_weekly_only_disabled_and_invalid_values(self):
+        result = normalize_antigravity({"groups": [
+            {"buckets": [
+                {"id": "gemini-weekly", "remaining_fraction": 0.0, "reset_time": "2026-12-03T13:04:04Z"},
+                {"id": "gemini-5h", "remaining_fraction": 0.5, "disabled": True},
+                {"id": "3p-5h", "remaining_amount": 500},
+                {"id": "3p-weekly", "remaining_fraction": False},
+                None,
+                {"id": "credits", "remaining_fraction": float("nan")},
+            ]},
+        ]})
+        self.assertEqual([w["id"] for w in result["windows"]], ["seven_day"])
+        self.assertEqual(result["windows"][0]["used"], 100.0)
         self.assertEqual(result["extra"], [])
 
 
@@ -206,6 +240,43 @@ class CacheRules(unittest.TestCase):
             self.assertEqual(read_cache(path / "usage.json")["codex"]["plan"], "Pro")
             self.assertEqual(list(path.glob(".usage-*")), [])
 
+    def test_source_observed_at_stays_stale_without_disabling_polling_gap(self):
+        old = {"status": "ok", "observed_at": 100, "attempted_at": 950, "windows": [{"used": 20}]}
+        def never():
+            self.fail("Polling gap must respect attempted_at even when observed_at is older")
+        self.assertEqual(update_provider("antigravity", old, never, 180, False, 1000), old)
+        self.assertEqual(update_provider("antigravity", old, never, 180, True, 1009), old)
+        displayed = display_provider(old, 180, 1000)
+        self.assertEqual(displayed["status"], "error")
+        self.assertEqual(displayed["error_kind"], "stale")
+        self.assertEqual(displayed["windows"], [])
+
+    def test_antigravity_auth_revision_and_snapshot_filtering(self):
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.dict(os.environ, {"XDG_CONFIG_HOME": directory}):
+            self.assertEqual(antigravity_auth_revision(), "unavailable")
+            scope = Path(directory) / "antigravity" / "credential-user-scope"
+            scope.parent.mkdir()
+            scope.write_text("scope-a")
+            before = antigravity_auth_revision()
+            scope.write_text("scope-b-changed")
+            after = antigravity_auth_revision()
+            self.assertNotEqual(before, after)
+            self.assertNotIn("scope-", before + after)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            ag_value = {"windows": [{"id": "seven_day", "label": "7g", "used": 19}], "extra": [], "plan": None}
+            with patch("quotabar.cache.cache_directory", return_value=path), \
+                    patch("quotabar.cache.fetch_antigravity", return_value=ag_value) as ag, \
+                    patch("quotabar.cache.fetch_claude") as claude, \
+                    patch("quotabar.cache.fetch_codex") as codex:
+                result = snapshot(only=["antigravity"])
+            self.assertEqual(list(result["providers"]), ["antigravity"])
+            self.assertEqual(result["providers"]["antigravity"]["windows"], ag_value["windows"])
+            ag.assert_called_once()
+            claude.assert_not_called()
+            codex.assert_not_called()
+
 
 class ProviderBoundaries(unittest.TestCase):
     def test_only_http_429_is_reported_as_a_usage_read_rate_limit(self):
@@ -259,6 +330,171 @@ for line in sys.stdin:
                 with CodexRPC() as rpc:
                     process = rpc.process
                     self.assertEqual(rpc.request("account/rateLimits/read"), {"ok": True})
+            self.assertIsNotNone(process.poll())
+
+    def test_antigravity_rejects_api_key_settings_before_running_cli(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = Path(directory) / ".gemini" / "antigravity-cli" / "settings.json"
+            settings.parent.mkdir(parents=True)
+            settings.write_text(json.dumps({"modelProvider": "gemini"}))
+            with patch("quotabar.providers.Path.home", return_value=Path(directory)), \
+                    patch("quotabar.providers.executable") as find_bin:
+                with self.assertRaises(ProviderError) as raised:
+                    fetch_antigravity()
+            self.assertEqual(raised.exception.kind, "unsupported")
+            find_bin.assert_not_called()
+
+    def test_antigravity_requires_safe_cli_version_before_print_usage(self):
+        fake = '''#!/usr/bin/python3
+import json, sys
+if "acp" in sys.argv:
+    for line in sys.stdin:
+        msg = json.loads(line)
+        if msg.get("method") == "initialize":
+            print(json.dumps({"jsonrpc": "2.0", "id": msg["id"],
+                              "result": {"protocolVersion": 1, "agentInfo": {"version": "1.1.10"}}}), flush=True)
+        else:
+            raise SystemExit("session/list must not run on an unsupported CLI version")
+else:
+    raise SystemExit("print mode must not run on an unsupported CLI version")
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            binary = Path(directory) / "agy"
+            binary.write_text(fake)
+            binary.chmod(0o700)
+            with patch("quotabar.providers.Path.home", return_value=Path(directory)), \
+                    patch("quotabar.providers.executable", return_value=str(binary)):
+                with self.assertRaises(ProviderError) as raised:
+                    fetch_antigravity()
+            self.assertEqual(raised.exception.kind, "cli")
+
+    def test_antigravity_acp_unauthenticated_aborts_before_print_usage(self):
+        fake = '''#!/usr/bin/python3
+import json, pathlib, sys
+log = pathlib.Path(__file__).with_name("calls.txt")
+with log.open("a") as f: f.write(" ".join(sys.argv[1:]) + "\\n")
+if "acp" in sys.argv:
+    for line in sys.stdin:
+        msg = json.loads(line)
+        if msg.get("method") == "initialize":
+            print(json.dumps({"jsonrpc": "2.0", "id": msg["id"],
+                              "result": {"protocolVersion": 1, "agentInfo": {"version": "1.5.19"}}}), flush=True)
+        elif msg.get("method") == "session/list":
+            print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32000, "message": "Authentication required"}}), flush=True)
+else:
+    raise SystemExit("print mode must not run when ACP reports unauthenticated")
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            binary = Path(directory) / "agy"
+            binary.write_text(fake)
+            binary.chmod(0o700)
+            with patch("quotabar.providers.Path.home", return_value=Path(directory)), \
+                    patch("quotabar.providers.executable", return_value=str(binary)):
+                with self.assertRaises(ProviderError) as raised:
+                    fetch_antigravity()
+            self.assertEqual(raised.exception.kind, "auth")
+            calls = (Path(directory) / "calls.txt").read_text()
+            self.assertNotIn("--version", calls)
+            self.assertNotIn("/usage", calls)
+            self.assertIn("--disable-telemetry", calls)
+            self.assertIn("--log-file /dev/null", calls)
+
+    def test_antigravity_reads_structured_usage_with_isolated_env_and_gcp_settings(self):
+        fake = '''#!/usr/bin/python3
+import json, os, pathlib, sys
+if "acp" in sys.argv:
+    for line in sys.stdin:
+        msg = json.loads(line)
+        if msg.get("method") == "initialize":
+            print(json.dumps({"jsonrpc": "2.0", "id": msg["id"],
+                              "result": {"protocolVersion": 1, "agentInfo": {"version": "1.5.19"}}}), flush=True)
+        elif msg.get("method") == "session/list":
+            print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": {"sessions": []}}), flush=True)
+elif "/usage" in sys.argv:
+    pathlib.Path(__file__).with_name("env.json").write_text(json.dumps({
+        "argv": sys.argv[1:],
+        "auto_update": os.environ.get("AGY_CLI_DISABLE_AUTO_UPDATE"),
+        "display": os.environ.get("DISPLAY"),
+        "wayland": os.environ.get("WAYLAND_DISPLAY"),
+        "browser": os.environ.get("BROWSER"),
+    }))
+    print(json.dumps({
+        "conversation_id": "", "status": "SUCCESS", "num_turns": 0,
+        "command": {"name": "usage", "data": {"groups": [
+            {"name": "Gemini Models", "buckets": [
+                {"id": "gemini-weekly", "remaining_fraction": 0.81, "reset_time": "2026-12-03T13:04:04Z"},
+                {"id": "gemini-5h", "remaining_fraction": 0.74, "reset_time": "2026-11-28T20:39:55Z"},
+            ]},
+            {"name": "Claude and GPT models", "buckets": [
+                {"id": "3p-weekly", "remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z"},
+            ]},
+        ]}},
+    }))
+else:
+    raise SystemExit("unexpected invocation when ACP already reported version")
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            settings = Path(directory) / ".gemini" / "antigravity-cli" / "settings.json"
+            settings.parent.mkdir(parents=True)
+            # Pre-filled gcp sign-in metadata must not block a valid Google subscription read.
+            settings.write_text(json.dumps({"gcp": {"project": "example-proj", "location": "global"}}))
+            binary = Path(directory) / "agy"
+            binary.write_text(fake)
+            binary.chmod(0o700)
+            with patch("quotabar.providers.Path.home", return_value=Path(directory)), \
+                    patch("quotabar.providers.executable", return_value=str(binary)), \
+                    patch.dict(os.environ, {"DISPLAY": ":0", "WAYLAND_DISPLAY": "wayland-0"}):
+                result = fetch_antigravity()
+            self.assertEqual([w["id"] for w in result["windows"]], ["five_hour", "seven_day"])
+            self.assertAlmostEqual(result["windows"][0]["used"], 26.0, places=3)
+            self.assertAlmostEqual(result["windows"][1]["used"], 19.0, places=3)
+            self.assertIsNone(result["extra"][0]["resets_at"])
+            observed = json.loads((Path(directory) / "env.json").read_text())
+            self.assertEqual(observed["auto_update"], "true")
+            self.assertIsNone(observed["display"])
+            self.assertIsNone(observed["wayland"])
+            self.assertEqual(observed["browser"], "/bin/false")
+            self.assertIn("--log-file", observed["argv"])
+            self.assertIn('{"disableSlashCommands":false}', observed["argv"])
+
+    def test_antigravity_sanitizes_errors_and_handles_exit_code_2(self):
+        fake = '''#!/usr/bin/python3
+import json, sys
+if "--version" in sys.argv:
+    print("1.5.19")
+elif "acp" in sys.argv:
+    for line in sys.stdin:
+        msg = json.loads(line)
+        print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": {}}), flush=True)
+else:
+    sys.stderr.write("secret-user@example.com GEMINI_API_KEY failure\\n")
+    raise SystemExit(2)
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            binary = Path(directory) / "agy"
+            binary.write_text(fake)
+            binary.chmod(0o700)
+            with patch("quotabar.providers.Path.home", return_value=Path(directory)), \
+                    patch("quotabar.providers.executable", return_value=str(binary)):
+                with self.assertRaises(ProviderError) as raised:
+                    fetch_antigravity()
+            self.assertEqual(raised.exception.kind, "unsupported")
+            self.assertNotIn("secret-user@example.com", str(raised.exception))
+
+    def test_antigravity_acp_cleans_up_child_process(self):
+        fake = '''#!/usr/bin/python3
+import json, sys
+for line in sys.stdin:
+    msg = json.loads(line)
+    print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": {"sessions": []}}), flush=True)
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            binary = Path(directory) / "agy"
+            binary.write_text(fake)
+            binary.chmod(0o700)
+            with AntigravityACP(str(binary)) as acp:
+                process = acp.process
+                self.assertEqual(acp.request("session/list"), {"sessions": []})
             self.assertIsNotNone(process.poll())
 
 

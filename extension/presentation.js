@@ -26,6 +26,20 @@ export function resolveClaudeWindowMode(value, legacyShowWeekly = true) {
         ? value : legacyShowWeekly ? 'both' : 'five-hour';
 }
 
+export function resolveAntigravityWindowMode(value) {
+    return ['both', 'five-hour', 'weekly'].includes(value) ? value : 'weekly';
+}
+
+export function antigravityPartnerWindows(extra) {
+    return (Array.isArray(extra) ? extra : [])
+        .filter(item => typeof item?.id === 'string' && item.id.startsWith('3p:'))
+        .map(item => ({
+            ...item,
+            label: item.duration_minutes === 300 ? '5h'
+                : item.duration_minutes >= 1440 ? '7g' : item.label,
+        }));
+}
+
 // Keep numerical text readable even for a custom black/white or very dark color.
 export function accentContrast(color, background) {
     const luminance = rgb => rgb.map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
@@ -47,7 +61,7 @@ export function readableAccent(color, background) {
     return [target, target, target];
 }
 
-export function panelWindows(provider, windows, claudeMode = 'both') {
+export function panelWindows(provider, windows, mode = 'both') {
     const sorted = [...(Array.isArray(windows) ? windows : [])]
         .sort((a, b) => (a.duration_minutes ?? Infinity) - (b.duration_minutes ?? Infinity));
     if (provider === 'codex') {
@@ -56,9 +70,9 @@ export function panelWindows(provider, windows, claudeMode = 'both') {
         const weekly = sorted.find(item => item.duration_minutes >= 1440);
         return weekly ? [weekly] : sorted.slice(0, 1);
     }
-    if (claudeMode === 'weekly')
+    if (mode === 'weekly')
         return sorted.filter(item => item.id === 'seven_day' || item.duration_minutes >= 1440).slice(0, 1);
-    if (claudeMode === 'five-hour')
+    if (mode === 'five-hour')
         return sorted.filter(item => item.id === 'five_hour' || item.duration_minutes === 300).slice(0, 1);
     return sorted.slice(0, 2);
 }
@@ -82,6 +96,14 @@ export function countdown(reset, now = Date.now() / 1000) {
 
 export function expired(item, now = Date.now() / 1000) {
     return Number.isFinite(item.resets_at) && item.resets_at <= now;
+}
+
+export function resetLabel(item, now = Date.now() / 1000) {
+    if (!Number.isFinite(item?.resets_at))
+        return 'Reset non indicato';
+    return expired(item, now)
+        ? 'Reset raggiunto · attendo una nuova lettura'
+        : `Reset tra ${countdown(item.resets_at, now)}`;
 }
 
 export function percent(item, remaining = false) {
