@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0 — 2026-12-01
+
+- Add optional Antigravity subscription quotas through the official agy CLI
+  (>= 1.1.11), with bounded read-only quota requests and authentication checks.
+- Keep Antigravity disabled by default; enable it in Appearance or through Connect.
+- Show Gemini and Claude/GPT quota pools, selectable 5-hour/weekly windows,
+  and an optional second panel indicator for partner models.
+- Preserve legacy snapshot selection and existing Claude/Codex settings.
+- Display missing reset times explicitly and include the attributed Antigravity icon.
+
 ## 0.4.1 — 2026-11-04
 
 - Explain HTTP 429 as a temporary pause in quota reads and show the remaining

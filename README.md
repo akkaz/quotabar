@@ -51,9 +51,9 @@ Download the native package from [Releases](https://github.com/akkaz/quotabar/re
 and open it with your graphical package installer, or install it from Downloads:
 
 ```bash
-sudo -A apt install ./quotabar_0.4.1-1_all.deb
+sudo -A apt install ./quotabar_0.5.0-1_all.deb
 # Fedora Workstation:
-sudo -A dnf install ./quotabar-0.4.1-1.noarch.rpm
+sudo -A dnf install ./quotabar-0.5.0-1.noarch.rpm
 ```
 
 Manual `sudo -A` commands assume you have configured `SUDO_ASKPASS`.
@@ -61,7 +61,7 @@ Manual `sudo -A` commands assume you have configured `SUDO_ASKPASS`.
 Pin a release:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/akkaz/quotabar/main/install.sh | bash -s -- --version 0.4.1
+curl -fsSL https://raw.githubusercontent.com/akkaz/quotabar/main/install.sh | bash -s -- --version 0.5.0
 ```
 
 Download and verify without installing anything:
