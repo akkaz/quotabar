@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
 Name=QuotaBar
-Comment=Quote Codex e Claude nel pannello GNOME
+Comment=Quote Claude, Codex e Antigravity nel pannello GNOME
 Exec=quotabar settings
 Icon=quotabar
 Terminal=false
 Categories=System;Monitor;
-Keywords=AI;Codex;Claude;usage;quota;
+Keywords=AI;Codex;Claude;Antigravity;usage;quota;
 StartupNotify=true

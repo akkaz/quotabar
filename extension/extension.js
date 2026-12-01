@@ -7,9 +7,12 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
-import {age, countdown, expired, panelWindows, percent, quotaMeter, readableAccent, resolveClaudeWindowMode} from './presentation.js';
+import {age, antigravityPartnerWindows, countdown, expired, panelWindows, percent, quotaMeter,
+    readableAccent, resetLabel, resolveAntigravityWindowMode, resolveClaudeWindowMode} from './presentation.js';
 
-const names = {claude: 'Claude', codex: 'Codex'};
+const PROVIDERS = ['claude', 'codex', 'antigravity'];
+const names = {claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity'};
+const compactNames = {claude: 'Cl', codex: 'Cx', antigravity: 'Ag'};
 
 function label(text, style = '') {
     const widget = new St.Label({text, style_class: style, y_align: Clutter.ActorAlign.CENTER});
@@ -71,14 +74,21 @@ export default class QuotaBar extends Extension {
         this._data = null;
         this._process = null;
         this._message = null;
-        this._button = new PanelMenu.Button(0.5, 'QuotaBar: quote Codex e Claude');
+        this._iconFiles = new Map();
+        for (const name of PROVIDERS) {
+            const file = Gio.File.new_for_path(`${this.path}/icons/${name}-symbolic.svg`);
+            if (file.query_exists(null))
+                this._iconFiles.set(name, file);
+        }
+        this._button = new PanelMenu.Button(0.5, 'QuotaBar: quote Claude, Codex e Antigravity');
         this._box = new St.BoxLayout({style_class: 'qb-panel'});
         this._button.add_child(this._box);
         this._place();
         this._settingsId = this._settings.connect('changed', (_settings, key) => {
             if (key === 'position')
                 this._place();
-            if (['demo-mode', 'show-codex', 'show-claude', 'codex-interval', 'claude-interval'].includes(key)) {
+            if (['demo-mode', 'show-codex', 'show-claude', 'show-antigravity',
+                'codex-interval', 'claude-interval', 'antigravity-interval'].includes(key)) {
                 this._data = null;
                 this._fetch();
             }
@@ -118,7 +128,7 @@ export default class QuotaBar extends Extension {
             this._queuedFetch = true;
             return;
         }
-        const active = ['claude', 'codex'].filter(name => this._settings.get_boolean(`show-${name}`));
+        const active = PROVIDERS.filter(name => this._settings.get_boolean(`show-${name}`));
         if (active.length === 0) {
             this._data = {providers: {}};
             this._render();
@@ -126,9 +136,10 @@ export default class QuotaBar extends Extension {
         }
         const generation = this._generation;
         const args = ['/usr/bin/python3', `${this.path}/helper.py`, 'snapshot',
-            '--only', active.length === 2 ? 'both' : active[0],
+            '--only', active.join(','),
             '--codex-interval', String(this._settings.get_int('codex-interval')),
-            '--claude-interval', String(this._settings.get_int('claude-interval'))];
+            '--claude-interval', String(this._settings.get_int('claude-interval')),
+            '--antigravity-interval', String(this._settings.get_int('antigravity-interval'))];
         const requestedDemo = this._settings.get_boolean('demo-mode');
         if (requestedDemo)
             args.push('--demo');
@@ -178,6 +189,48 @@ export default class QuotaBar extends Extension {
         }
     }
 
+    _providerGroup({iconKey, logoClass, displayName, compactName, windows, data, interval,
+        showPeriod, remaining, descriptions}) {
+        const group = new St.BoxLayout({style_class: 'qb-provider'});
+        if (this._settings.get_boolean('provider-logos') && this._iconFiles?.has(iconKey)) {
+            group.add_child(new St.Icon({
+                gicon: new Gio.FileIcon({file: this._iconFiles.get(iconKey)}),
+                icon_size: 18,
+                style_class: `qb-provider-logo ${logoClass}`,
+                y_align: Clutter.ActorAlign.CENTER,
+                accessible_name: displayName,
+            }));
+        } else {
+            const useCompact = this._settings.get_boolean('provider-logos')
+                || this._settings.get_boolean('compact');
+            group.add_child(label(useCompact ? compactName : displayName, 'qb-provider-name'));
+        }
+        if (windows.length === 0)
+            group.add_child(label(data?.status === 'error' ? '!' : '—', 'qb-muted'));
+        let stale = data?.status === 'error' || Boolean(this._message);
+        stale ||= data?.observed_at && Date.now() / 1000 - data.observed_at > interval * 2;
+        for (let i = 0; i < windows.length; i++) {
+            const item = windows[i];
+            const old = expired(item);
+            stale ||= old;
+            const quota = new St.BoxLayout({style_class: 'qb-quota'});
+            if (showPeriod)
+                quota.add_child(label(item.label, 'qb-period'));
+            if (this._settings.get_boolean('show-bars'))
+                quota.add_child(bar(item.used, 38, 6, remaining, this._palette()));
+            quota.add_child(label(percent(item, remaining), old ? 'qb-muted' : 'qb-number'));
+            if (this._settings.get_boolean('show-countdown'))
+                quota.add_child(label(countdown(item.resets_at), 'qb-muted'));
+            quota.accessible_name = `${displayName} ${item.label}: ${percent(item, remaining)} ${remaining ? 'rimanente' : 'usato'}`;
+            group.add_child(quota);
+            descriptions.push(`${displayName} ${item.label}: ${percent(item, remaining)} ${remaining ? 'rimanente' : 'usato'}`);
+        }
+        if (stale && windows.length)
+            group.add_child(label('!', 'qb-warning'));
+        group.accessible_name = `${displayName}${stale ? ': dati non aggiornati' : ''}`;
+        this._box.add_child(group);
+    }
+
     _render(rebuildMenu = true) {
         this._box.destroy_all_children();
         const remaining = this._settings.get_boolean('remaining');
@@ -185,51 +238,34 @@ export default class QuotaBar extends Extension {
         if (demo)
             this._box.add_child(label('DEMO', 'qb-demo'));
         const descriptions = [];
-        for (const name of ['claude', 'codex']) {
+        for (const name of PROVIDERS) {
             if (!this._settings.get_boolean(`show-${name}`))
                 continue;
             const data = this._data?.providers?.[name];
-            const group = new St.BoxLayout({style_class: 'qb-provider'});
-            if (this._settings.get_boolean('provider-logos')) {
-                group.add_child(new St.Icon({
-                    gicon: new Gio.FileIcon({file: Gio.File.new_for_path(`${this.path}/icons/${name}-symbolic.svg`)}),
-                    icon_size: 18,
-                    style_class: `qb-provider-logo qb-logo-${name}`,
-                    y_align: Clutter.ActorAlign.CENTER,
-                    accessible_name: names[name],
-                }));
-            } else {
-                const title = this._settings.get_boolean('compact') ? {claude: 'Cl', codex: 'Cx'}[name] : names[name];
-                group.add_child(label(title, 'qb-provider-name'));
-            }
-            const mode = resolveClaudeWindowMode(this._settings.get_user_value('claude-window')?.deep_unpack(),
-                this._settings.get_boolean('show-weekly'));
-            const windows = panelWindows(name, data?.windows, mode);
-            if (windows.length === 0)
-                group.add_child(label(data?.status === 'error' ? '!' : '—', 'qb-muted'));
-            let stale = data?.status === 'error' || Boolean(this._message);
+            const mode = name === 'claude'
+                ? resolveClaudeWindowMode(this._settings.get_user_value('claude-window')?.deep_unpack(),
+                    this._settings.get_boolean('show-weekly'))
+                : name === 'antigravity'
+                    ? resolveAntigravityWindowMode(this._settings.get_string('antigravity-window'))
+                    : 'both';
             const interval = this._settings.get_int(`${name}-interval`);
-            stale ||= data?.observed_at && Date.now() / 1000 - data.observed_at > interval * 2;
-            for (let i = 0; i < windows.length; i++) {
-                const item = windows[i];
-                const old = expired(item);
-                stale ||= old;
-                const quota = new St.BoxLayout({style_class: 'qb-quota'});
-                if (name === 'claude')
-                    quota.add_child(label(item.label, 'qb-period'));
-                if (this._settings.get_boolean('show-bars'))
-                    quota.add_child(bar(item.used, 38, 6, remaining, this._palette()));
-                quota.add_child(label(percent(item, remaining), old ? 'qb-muted' : 'qb-number'));
-                if (this._settings.get_boolean('show-countdown'))
-                    quota.add_child(label(countdown(item.resets_at), 'qb-muted'));
-                quota.accessible_name = `${names[name]} ${item.label}: ${percent(item, remaining)} ${remaining ? 'rimanente' : 'usato'}`;
-                group.add_child(quota);
-                descriptions.push(`${names[name]} ${item.label}: ${percent(item, remaining)} ${remaining ? 'rimanente' : 'usato'}`);
+            const showPeriod = name === 'claude' || name === 'antigravity';
+            this._providerGroup({
+                iconKey: name, logoClass: `qb-logo-${name}`,
+                displayName: names[name], compactName: compactNames[name],
+                windows: panelWindows(name, data?.windows, mode),
+                data, interval, showPeriod, remaining, descriptions,
+            });
+            if (name === 'antigravity' && this._settings.get_boolean('show-antigravity-partner')) {
+                const partner = panelWindows(name, antigravityPartnerWindows(data?.extra), mode);
+                if (partner.length > 0) {
+                    this._providerGroup({
+                        iconKey: 'antigravity', logoClass: 'qb-logo-antigravity-partner',
+                        displayName: 'Antigravity Claude/GPT', compactName: 'Ag·3P',
+                        windows: partner, data, interval, showPeriod: true, remaining, descriptions,
+                    });
+                }
             }
-            if (stale && windows.length)
-                group.add_child(label('!', 'qb-warning'));
-            group.accessible_name = `${names[name]}${stale ? ': dati non aggiornati' : ''}`;
-            this._box.add_child(group);
         }
         if (this._box.get_n_children() === 0)
             this._box.add_child(label('QuotaBar'));
@@ -268,8 +304,7 @@ export default class QuotaBar extends Extension {
         heading.add_child(value);
         column.add_child(heading);
         column.add_child(bar(item.used, 310, 8, false, this._palette()));
-        const reset = countdown(item.resets_at);
-        column.add_child(label(expired(item) ? 'Reset raggiunto · attendo una nuova lettura' : `Reset tra ${reset}`, 'qb-muted'));
+        column.add_child(label(resetLabel(item), 'qb-muted'));
         row.add_child(column);
         const updateAccent = () => {
             // Read the uncolored native row, so the accent follows theme changes.
@@ -302,7 +337,7 @@ export default class QuotaBar extends Extension {
         this._text('Quote di abbonamento · percentuali usate', 'qb-muted');
         if (this._message)
             this._text(this._message, 'qb-warning');
-        for (const name of ['claude', 'codex']) {
+        for (const name of PROVIDERS) {
             if (!this._settings.get_boolean(`show-${name}`))
                 continue;
             menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
@@ -349,6 +384,7 @@ export default class QuotaBar extends Extension {
         this._button = null;
         this._box = null;
         this._data = null;
+        this._iconFiles = null;
         this._cancellable = null;
         this._lastFetch = null;
         this._queuedFetch = false;

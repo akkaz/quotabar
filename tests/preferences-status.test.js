@@ -13,22 +13,28 @@ import json,pathlib,sys,time
 with pathlib.Path(__file__).with_name('calls.jsonl').open('a') as log:
     log.write(json.dumps(sys.argv[1:])+'\\n')
 cached='--cached' in sys.argv
+only=sys.argv[sys.argv.index('--only')+1] if '--only' in sys.argv else 'both'
 provider=({'status':'ok','observed_at':time.time(),'windows':[{'label':'7g','used':45}]} if cached else
           {'status':'error','error_kind':'rate_limit','error':'Lettura quote in pausa (HTTP 429).\\nRiprovo tra 2 min.','windows':[]})
-print(json.dumps({'version':1,'providers':{'claude':provider}}))
+providers={'claude':provider}
+if 'antigravity' in only.split(','):
+    providers['antigravity']={'status':'ok','observed_at':time.time(),'windows':[{'label':'7g','used':19}]}
+print(json.dumps({'version':1,'providers':providers}))
 `);
+const settings = settingsFromDirectory(ARGV[0]);
 const window = new Adw.PreferencesWindow({title: 'QuotaBar · synthetic status test'});
-fillPreferences(window, settingsFromDirectory(ARGV[0]), helper);
+fillPreferences(window, settings, helper);
 window.present();
 const loop = new GLib.MainLoop(null, false);
 let failure = null;
 let sawRateLimit = false;
+let enabledAntigravity = false;
 let closed = false;
-function findClaude(widget) {
-    if (widget instanceof Adw.ActionRow && widget.title === 'Claude')
+function findRow(widget, title) {
+    if (widget instanceof Adw.ActionRow && widget.title === title)
         return widget;
     for (let child = widget.get_first_child(); child; child = child.get_next_sibling()) {
-        const row = findClaude(child);
+        const row = findRow(child, title);
         if (row)
             return row;
     }
@@ -45,13 +51,28 @@ const deadline = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 35, () => {
     return GLib.SOURCE_REMOVE;
 });
 GLib.timeout_add(GLib.PRIORITY_DEFAULT, 50, () => {
-    const row = findClaude(window);
-    sawRateLimit ||= row?.subtitle.includes('HTTP 429');
-    if (!sawRateLimit || !row?.subtitle.includes('45%'))
+    const claude = findRow(window, 'Claude');
+    const antigravity = findRow(window, 'Antigravity');
+    sawRateLimit ||= claude?.subtitle.includes('HTTP 429');
+    if (!enabledAntigravity) {
+        if (!sawRateLimit || !claude?.subtitle.includes('45%'))
+            return GLib.SOURCE_CONTINUE;
+        if (!antigravity?.subtitle.includes('Disattivato nel pannello'))
+            failure = `Expected neutral Antigravity subtitle while hidden, got ${JSON.stringify(antigravity?.subtitle)}`;
+        const requests = readCalls();
+        if (requests.length !== 2 || requests[0].includes('--cached') || !requests[1].includes('--cached'))
+            failure = `Expected one initial read and one cache-only recovery, got ${JSON.stringify(requests)}`;
+        if (requests.some(argv => argv.some(arg => arg.includes('antigravity') && arg !== '--antigravity-interval')))
+            failure = `Hidden Antigravity must be excluded from --only, got ${JSON.stringify(requests)}`;
+        enabledAntigravity = true;
+        settings.set_boolean('show-antigravity', true);
+        return GLib.SOURCE_CONTINUE;
+    }
+    if (!antigravity?.subtitle.includes('19%'))
         return GLib.SOURCE_CONTINUE;
     const requests = readCalls();
-    if (requests.length !== 2 || requests[0].includes('--cached') || !requests[1].includes('--cached'))
-        failure = `Expected one initial read and one cache-only recovery, got ${JSON.stringify(requests)}`;
+    if (requests.length !== 3 || !requests[2].includes('claude,codex,antigravity'))
+        failure = `Expected enabling Antigravity to include it in --only, got ${JSON.stringify(requests)}`;
     closed = true;
     window.close();
     GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 11, () => {
@@ -68,4 +89,4 @@ for (const path of [calls, helper, temporary])
     Gio.File.new_for_path(path).delete(null);
 if (failure || !closed)
     throw new Error(failure || 'Preferences status test did not finish');
-print('Native preferences: 429 -> recovered cache; no extra provider reads; polling stops on close: OK');
+print('Native preferences: 429 -> recovered cache; hidden Antigravity neutral -> active; polling stops on close: OK');

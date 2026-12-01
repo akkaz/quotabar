@@ -9,18 +9,28 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from .providers import ProviderError, fetch_claude, fetch_codex
+from .providers import ProviderError, fetch_antigravity, fetch_claude, fetch_codex
 from .model import number
+
+
+def _file_revision(path):
+    try:
+        info = path.stat()
+        return f"{info.st_dev}:{info.st_ino}:{info.st_mtime_ns}:{info.st_size}"
+    except OSError:
+        return "unavailable"
 
 
 def claude_auth_revision():
     """Observe CLI-owned credential renewal without reading or copying tokens."""
     directory = Path(os.environ.get("CLAUDE_CONFIG_DIR", str(Path.home() / ".claude")))
-    try:
-        info = (directory / ".credentials.json").stat()
-        return f"{info.st_dev}:{info.st_ino}:{info.st_mtime_ns}:{info.st_size}"
-    except OSError:
-        return "unavailable"
+    return _file_revision(directory / ".credentials.json")
+
+
+def antigravity_auth_revision():
+    """Observe Antigravity credential scope metadata without reading secrets."""
+    base = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config")))
+    return _file_revision(base / "antigravity" / "credential-user-scope")
 
 
 def cache_directory(create=True):
@@ -61,15 +71,20 @@ def update_provider(name, old, fetch, interval, refresh, now, auth_revision=None
     if (auth_revision is not None and old.get("error_kind") == "auth"
             and old.get("auth_revision") != auth_revision):
         old = {**old, "retry_at": 0, "failures": 0}
-    observed = old.get("observed_at") or 0
+    observed = number(old.get("observed_at")) or 0
+    attempted = number(old.get("attempted_at")) or 0
+    # Respect source-provided observed_at without disabling polling gaps,
+    # while keeping error backoff governed by retry_at (e.g. 60s auth retry).
+    last_check = max(observed, attempted) if old.get("status") == "ok" else observed
     # Manual refresh respects provider backoff and a minimum request gap.
-    minimum = 60 if name == "claude" else 15
-    due = max(old.get("retry_at", 0), observed + (minimum if refresh else interval))
+    minimum = 60 if name in ("claude", "antigravity") else 15
+    due = max(old.get("retry_at", 0), last_check + (minimum if refresh else interval))
     if now < due:
         return old or {"status": "waiting", "windows": [], "extra": []}
     try:
         result = fetch()
-        return {**result, "status": "ok", "observed_at": time.time(),
+        observed_at = number(result.get("observed_at")) or time.time()
+        return {**result, "status": "ok", "observed_at": observed_at,
                 "attempted_at": now, "failures": 0, "retry_at": 0,
                 **({"auth_revision": auth_revision} if auth_revision is not None else {})}
     except Exception as error:
@@ -120,9 +135,11 @@ def display_snapshot(state, jobs):
         for name, (_, interval) in jobs.items() if name in state}}
 
 
-def snapshot(refresh=False, codex_interval=60, claude_interval=180, only=None, cached_only=False):
+def snapshot(refresh=False, codex_interval=60, claude_interval=180, only=None, cached_only=False,
+             antigravity_interval=180):
     jobs = {"codex": (fetch_codex, max(30, codex_interval)),
-            "claude": (fetch_claude, max(60, claude_interval))}
+            "claude": (fetch_claude, max(60, claude_interval)),
+            "antigravity": (fetch_antigravity, max(60, antigravity_interval))}
     if only is not None:
         jobs = {name: job for name, job in jobs.items() if name in only}
     if cached_only:
@@ -147,10 +164,11 @@ def snapshot(refresh=False, codex_interval=60, claude_interval=180, only=None, c
                 time.sleep(0.1)
         state = read_cache(state_file)
         now = time.time()
-        with ThreadPoolExecutor(max_workers=2) as pool:
+        revisions = {"claude": claude_auth_revision, "antigravity": antigravity_auth_revision}
+        with ThreadPoolExecutor(max_workers=3) as pool:
             pending = {name: pool.submit(update_provider, name, state.get(name), fetch,
                                         interval, refresh, now,
-                                        claude_auth_revision() if name == "claude" else None)
+                                        revisions[name]() if name in revisions else None)
                        for name, (fetch, interval) in jobs.items()}
             for name, future in pending.items():
                 state[name] = future.result()

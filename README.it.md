@@ -1,6 +1,6 @@
 # QuotaBar
 
-**Le quote Claude e Codex sempre visibili nella barra di GNOME.**
+**Le quote Claude, Codex e Antigravity sempre visibili nella barra di GNOME.**
 
 [English](README.md) · Italiano · [Ultima versione](https://github.com/akkaz/quotabar/releases/latest)
 
@@ -72,6 +72,7 @@ dopo l'installazione esci dalla sessione e rientra.
 
 - **Claude:** scegli **solo 5 ore**, **solo settimana** oppure **entrambe** nel pannello.
 - **Codex:** una barretta, settimanale quando il provider la rende disponibile.
+- **Antigravity:** opzionale (spento per default in Aspetto), con **solo settimana** (predefinito), **solo 5 ore** o **entrambe** nel pannello, gruppi Gemini + Claude/GPT nel menu e un secondo indicatore arancione opzionale nella barra per i modelli partner Claude/GPT.
 - Loghi dei provider, percentuali e conto alla rovescia al reset.
 - Menu con limiti più grandi, sfondi leggermente colorati, eventuali quote per
   modello e momento dell'ultima lettura riuscita.
@@ -98,18 +99,23 @@ quelle **usate**.
 
 ## Account e aggiornamento
 
-Installa le CLI ufficiali [Codex](https://developers.openai.com/codex/cli/) e/o
-[Claude Code](https://code.claude.com/docs/en/setup). Nelle impostazioni premi
-**“Collega”**: si apre la CLI in un terminale, con il suo login nel browser.
-Completa l'eventuale verifica nel terminale e aggiorna le quote.
+Installa le CLI ufficiali [Codex](https://developers.openai.com/codex/cli/),
+[Claude Code](https://code.claude.com/docs/en/setup) e/o
+[Antigravity CLI (`agy` ≥ 1.1.11)](https://antigravity.google/product/antigravity-cli).
+Nelle impostazioni premi **“Collega”**: si apre la CLI in un terminale, con il
+suo login nel browser. Completa l'eventuale verifica nel terminale e aggiorna le
+quote. Premere **“Collega”** su Antigravity lo attiva automaticamente nel pannello.
 
 Servono **abbonamenti ai provider**, non chiavi API a consumo. Non esiste un
-account QuotaBar e non vengono usati proxy o servizi intermedi.
+account QuotaBar e non vengono usati proxy o servizi intermedi. Antigravity
+monitora il solo pool di quote Antigravity (`agy` / App / IDE), distinto da
+Gemini Chat (`gemini.google.com`) e da Gemini CLI (`@google/gemini-cli`).
 
 | Provider | Intervallo predefinito | Origine dei dati |
 | --- | --- | --- |
 | Codex | 60 secondi | Protocollo ufficiale app-server locale |
 | Claude | 180 secondi | Endpoint OAuth di utilizzo non documentato |
+| Antigravity | 180 secondi | Comando ufficiale `agy -p /usage --output-format json` (sola lettura, zero inferenza) |
 
 Il conto alla rovescia si aggiorna localmente ogni 10 secondi. Le quote vengono
 lette periodicamente: non è un flusso push. L'aggiornamento manuale rispetta gli
@@ -121,14 +127,22 @@ dalla VM. Se una lettura fallisce o è troppo vecchia, le percentuali vengono
 nascoste fino al prossimo aggiornamento riuscito. Quando Claude Code rinnova il
 login, QuotaBar rileva il cambiamento e riprova subito dopo un errore di
 autenticazione, rispettando comunque i limiti HTTP 429 del provider. Puoi
-impostare l'intervallo Claude a 60 secondi nelle preferenze: non è un flusso push
-istantaneo dal server.
+impostare gli intervalli Claude e Antigravity fino a 60 secondi nelle preferenze:
+non è un flusso push istantaneo dal server.
 
 **Claude:** l'endpoint utilizzato non è una API pubblica documentata e può
 cambiare o smettere di accettare il client. QuotaBar legge la sessione di Claude
 Code senza modificarla né rinnovarne le credenziali. Se scade, apri Claude Code
-o ripeti il login. Restano applicabili le condizioni di autenticazione e uso dei
-provider; QuotaBar è un progetto indipendente.
+o ripeti il login.
+
+**Antigravity:** QuotaBar verifica prima l'autenticazione con `agy acp --disable-telemetry`
+(`initialize` + `session/list`) così le letture in background non aprono mai il
+browser, poi esegue `agy --log-file /dev/null -p /usage --output-format json` con
+`AGY_CLI_DISABLE_AUTO_UPDATE=true` e override temporaneo `disableSlashCommands: false`.
+Non avvia conversazioni né chiamate ai modelli e non tocca configurazioni o statusline
+della CLI (`agy -p` rispetta la preferenza telemetria impostata in `agy /config`;
+QuotaBar non aggiunge alcuna telemetria propria). Restano applicabili le condizioni
+di autenticazione e uso dei provider; QuotaBar è un progetto indipendente.
 
 ## Privacy
 
@@ -200,6 +214,6 @@ al posto del `.deb`. La CI verifica installazione e rimozione tramite DNF.
 Dipendenze e modalità di contribuzione: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Codice con licenza [MIT](LICENSE). Loghi e attribuzioni in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Nessuna affiliazione con OpenAI o
-Anthropic. Implementazione originale: [AI Limits](https://github.com/ilysenko/ai-limits-gnome)
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Nessuna affiliazione con OpenAI,
+Anthropic o Google. Implementazione originale: [AI Limits](https://github.com/ilysenko/ai-limits-gnome)
 è stato consultato come riferimento tecnico; nessun suo file è stato copiato.

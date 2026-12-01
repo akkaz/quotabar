@@ -150,3 +150,43 @@ KDE Plasma and Fedora Atomic/Silverblue layering are not supported by this insta
 - HTTP 429 can recur after a successful read. The interface reports the current
   quota-read state and the next retry wait; it does not infer subscription
   exhaustion from this response.
+
+## Antigravity provider integration
+
+Verified on 2026-11-28:
+
+- 62 Python tests are discovered (51 executed on Debian/Ubuntu; 11 RPM installer
+  cases skipped when `rpmbuild` is absent). New coverage exercises Antigravity
+  normalization (`groups[].buckets[]`, `0.0` remaining fraction boundary,
+  weekly-only plans, disabled/credit-only buckets, epoch-0 reset timestamps),
+  cache throttling when `observed_at` is source-provided, `antigravity_auth_revision()`,
+  CLI `--only` CSV/legacy-`both` compatibility, `agy acp --login` launch without a
+  shell, CLI version guard (`>= 1.1.11`), read-only ACP auth pre-check (`-32000`
+  abort before `-p /usage`), API-key rejection (`modelProvider: "gemini"` and exit
+  code `2`), isolated environment flags, and process-group cleanup.
+- 89 GJS presentation assertions pass, adding `resolveAntigravityWindowMode`,
+  `antigravityPartnerWindows`, `panelWindows('antigravity', ...)`, and
+  `resetLabel()` (`'Reset non indicato'` for missing reset timestamps). Native
+  GTK4/Libadwaita imports, strict GSettings schema compilation, shell syntax
+  checks, and `desktop-file-validate` pass.
+- In an isolated headless GNOME Shell session using the built extension archive,
+  the actual panel renders both Antigravity indicators (`19%` Gemini with
+  monochrome `antigravity-symbolic.svg` and `9%` Claude/GPT with orange
+  `antigravity-symbolic.svg`) and the popup renders `Claude`, `Codex`, and
+  `Antigravity` (including `Claude/GPT` extra rows) in `DEMO` mode with no
+  missing-SVG errors.
+- Native preferences testing in the isolated compositor confirms Claude HTTP 429
+  cache recovery, neutral status and `--only` exclusion while `show-antigravity`
+  is `false`, immediate inclusion when enabled, and timer cleanup on window close.
+- Authenticated live read on the local `agy 1.5.19` account via
+  `sh scripts/run.sh snapshot --only antigravity --refresh` (isolated cache)
+  returned real Gemini `5h`/`7g` usage and `Claude/GPT` windows (`resets_at: null`
+  for unused epoch-0 buckets) with zero new `log/cli-*.log` files, zero
+  conversations, private `0600` cache permissions, and no edits to `settings.json`
+  or `statusLine`.
+- Local `.deb`, self-contained extension `.zip`, source `.tar.gz`, and
+  `SHA256SUMS` built and verified with no `.pyc` leftovers.
+
+Fresh browser login through `agy acp --login`, Fedora RPM build/DNF install/remove
+(covered in GitHub Actions), light/dark desktop visual checks across scaling
+factors, and an actual user logout/login remain separate acceptance checks.

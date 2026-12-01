@@ -1,5 +1,6 @@
-import {accentContrast, age, countdown, expired, panelWindows, parseHexColor, percent, quotaMeter,
-    readableAccent, resolveClaudeWindowMode} from '../extension/presentation.js';
+import {accentContrast, age, antigravityPartnerWindows, countdown, expired, panelWindows, parseHexColor,
+    percent, quotaMeter, readableAccent, resetLabel, resolveAntigravityWindowMode,
+    resolveClaudeWindowMode} from '../extension/presentation.js';
 
 let count = 0;
 function equal(actual, expected) {
@@ -65,4 +66,29 @@ for (const background of [[0.21, 0.21, 0.22], [1, 1, 1], [0.5, 0.5, 0.5]]) {
 equal(panelWindows('codex', [fiveHour, week]).map(w => w.id).join(','), 'seven_day');
 equal(panelWindows('codex', [fiveHour]).length, 1);
 equal(panelWindows('codex', []).length, 0);
+equal(resolveAntigravityWindowMode('weekly'), 'weekly');
+equal(resolveAntigravityWindowMode('five-hour'), 'five-hour');
+equal(resolveAntigravityWindowMode('both'), 'both');
+equal(resolveAntigravityWindowMode('invalid'), 'weekly');
+equal(resolveAntigravityWindowMode(null), 'weekly');
+equal(panelWindows('antigravity', [week, fiveHour], 'weekly').map(w => w.id).join(','), 'seven_day');
+equal(panelWindows('antigravity', [week, fiveHour], 'five-hour').map(w => w.id).join(','), 'five_hour');
+equal(panelWindows('antigravity', [week, fiveHour], 'both').map(w => w.id).join(','), 'five_hour,seven_day');
+equal(panelWindows('antigravity', [week], 'weekly').map(w => w.id).join(','), 'seven_day');
+equal(panelWindows('antigravity', [week], 'five-hour').length, 0);
+equal(resetLabel({resets_at: null}, 1000), 'Reset non indicato');
+equal(resetLabel({resets_at: undefined}, 1000), 'Reset non indicato');
+equal(resetLabel({resets_at: 900}, 1000), 'Reset raggiunto · attendo una nuova lettura');
+equal(resetLabel({resets_at: 14320}, 1000), 'Reset tra 3h 42m');
+const agExtra = [
+    {id: '3p:five_hour', label: 'Claude/GPT · 5h', duration_minutes: 300, used: 14},
+    {id: '3p:seven_day', label: 'Claude/GPT · 7g', duration_minutes: 10080, used: 9},
+    {id: 'other:weekly', label: 'Other', duration_minutes: 10080, used: 50},
+];
+const partner = antigravityPartnerWindows(agExtra);
+equal(partner.map(w => `${w.id}:${w.label}`).join(','), '3p:five_hour:5h,3p:seven_day:7g');
+equal(panelWindows('antigravity', partner, 'weekly').map(w => w.id).join(','), '3p:seven_day');
+equal(panelWindows('antigravity', partner, 'five-hour').map(w => w.id).join(','), '3p:five_hour');
+equal(panelWindows('antigravity', partner, 'both').map(w => w.id).join(','), '3p:five_hour,3p:seven_day');
+equal(antigravityPartnerWindows(null).length, 0);
 print(`${count} presentation checks: OK`);

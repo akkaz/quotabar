@@ -3,9 +3,11 @@ import Gio from 'gi://Gio';
 import Gdk from 'gi://Gdk';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
-import {age, parseHexColor, percent, quotaMeter, resolveClaudeWindowMode} from './presentation.js';
+import {age, parseHexColor, percent, quotaMeter,
+    resolveAntigravityWindowMode, resolveClaudeWindowMode} from './presentation.js';
 
 const UUID = 'quotabar@akkaz.dev';
+const INACTIVE_ANTIGRAVITY = 'Disattivato nel pannello · attivalo in Aspetto o premi Collega';
 
 export function settingsFromDirectory(directory) {
     const source = Gio.SettingsSchemaSource.new_from_directory(
@@ -119,11 +121,15 @@ export function fillPreferences(window, settings, helper) {
     const accounts = new Adw.PreferencesGroup({title: 'Account',
         description: 'Usa il tuo abbonamento. Il login si apre nel browser tramite la CLI ufficiale, in una finestra di terminale.'});
     const rows = {};
-    for (const [name, title] of [['claude', 'Claude'], ['codex', 'Codex / ChatGPT']]) {
-        const row = new Adw.ActionRow({title, subtitle: 'Verifica account in corso…', use_markup: false});
+    for (const [name, title] of [['claude', 'Claude'], ['codex', 'Codex / ChatGPT'], ['antigravity', 'Antigravity']]) {
+        const subtitle = (name === 'antigravity' && !settings.get_boolean('show-antigravity'))
+            ? INACTIVE_ANTIGRAVITY : 'Verifica account in corso…';
+        const row = new Adw.ActionRow({title, subtitle, use_markup: false});
         const button = new Gtk.Button({label: 'Collega', valign: Gtk.Align.CENTER});
         button.connect('clicked', () => {
             run(['login', name], (success, _output, error) => {
+                if (success && name === 'antigravity' && !settings.get_boolean('show-antigravity'))
+                    settings.set_boolean('show-antigravity', true);
                 toast(success ? 'Completa il login nel browser, poi aggiorna le quote.' : error.trim());
             });
         });
@@ -145,8 +151,12 @@ export function fillPreferences(window, settings, helper) {
         }
         reading = true;
         refresh.sensitive = false;
-        const args = ['snapshot', '--codex-interval', String(settings.get_int('codex-interval')),
-            '--claude-interval', String(settings.get_int('claude-interval'))];
+        const requestedAntigravity = settings.get_boolean('show-antigravity');
+        const active = requestedAntigravity ? ['claude', 'codex', 'antigravity'] : ['claude', 'codex'];
+        const args = ['snapshot', '--only', active.join(','),
+            '--codex-interval', String(settings.get_int('codex-interval')),
+            '--claude-interval', String(settings.get_int('claude-interval')),
+            '--antigravity-interval', String(settings.get_int('antigravity-interval'))];
         if (force)
             args.push('--refresh');
         if (cachedOnly)
@@ -157,20 +167,26 @@ export function fillPreferences(window, settings, helper) {
         run(args, (success, output, error) => {
             reading = false;
             refresh.sensitive = true;
-            if (requestedDemo !== settings.get_boolean('demo-mode') || readAgain) {
+            if (requestedDemo !== settings.get_boolean('demo-mode')
+                || requestedAntigravity !== settings.get_boolean('show-antigravity') || readAgain) {
                 readAgain = false;
                 read();
                 return;
             }
             if (!success) {
                 toast(error.trim() || 'Impossibile leggere le quote. Riprova.');
-                for (const row of Object.values(rows))
-                    row.subtitle = 'Lettura non riuscita. Verifica l’installazione.';
+                for (const [name, row] of Object.entries(rows))
+                    row.subtitle = (name === 'antigravity' && !settings.get_boolean('show-antigravity'))
+                        ? INACTIVE_ANTIGRAVITY : 'Lettura non riuscita. Verifica l’installazione.';
                 return;
             }
             try {
                 const data = JSON.parse(output);
                 for (const [name, row] of Object.entries(rows)) {
+                    if (name === 'antigravity' && !settings.get_boolean('show-antigravity')) {
+                        row.subtitle = INACTIVE_ANTIGRAVITY;
+                        continue;
+                    }
                     const provider = data.providers[name];
                     if (provider?.status === 'error')
                         row.subtitle = provider.error;
@@ -185,6 +201,15 @@ export function fillPreferences(window, settings, helper) {
         });
     };
     refresh.connect('clicked', () => read(true));
+    const antigravitySignal = settings.connect('changed::show-antigravity', () => {
+        if (settings.get_boolean('show-antigravity')) {
+            rows.antigravity.subtitle = 'Verifica account in corso…';
+            read();
+        } else {
+            rows.antigravity.subtitle = INACTIVE_ANTIGRAVITY;
+        }
+    });
+    cleanups.push(() => settings.disconnect(antigravitySignal));
 
     const appearancePage = new Adw.PreferencesPage({title: 'Aspetto', name: 'appearance',
         icon_name: 'preferences-desktop-display-symbolic'});
@@ -192,14 +217,16 @@ export function fillPreferences(window, settings, helper) {
     const appearance = new Adw.PreferencesGroup({title: 'Come appare'});
     toggle(appearance, settings, 'show-claude', 'Mostra Claude');
     toggle(appearance, settings, 'show-codex', 'Mostra Codex');
+    toggle(appearance, settings, 'show-antigravity', 'Mostra Antigravity');
     toggle(appearance, settings, 'show-bars', 'Barrette nel pannello');
     toggle(appearance, settings, 'show-countdown', 'Tempo al reset');
     const modes = ['both', 'five-hour', 'weekly'];
+    const modeLabels = ['5 ore e settimana', 'Solo 5 ore', 'Solo settimana'];
     const selectedMode = () => modes.indexOf(resolveClaudeWindowMode(
         settings.get_user_value('claude-window')?.deep_unpack(), settings.get_boolean('show-weekly')));
     const claudeWindow = new Adw.ComboRow({title: 'Limiti Claude nel pannello',
         subtitle: 'Il menu al clic conserva tutti i limiti disponibili.', use_markup: false,
-        model: Gtk.StringList.new(['5 ore e settimana', 'Solo 5 ore', 'Solo settimana']),
+        model: Gtk.StringList.new(modeLabels),
         selected: selectedMode()});
     claudeWindow.connect('notify::selected', () => {
         const mode = modes[claudeWindow.selected];
@@ -212,11 +239,31 @@ export function fillPreferences(window, settings, helper) {
     cleanups.push(() => settings.disconnect(legacySignal));
     settings.bind('show-claude', claudeWindow, 'sensitive', Gio.SettingsBindFlags.GET);
     appearance.add(claudeWindow);
+    const selectedAntigravityMode = () => modes.indexOf(
+        resolveAntigravityWindowMode(settings.get_string('antigravity-window')));
+    const antigravityWindow = new Adw.ComboRow({title: 'Limiti Antigravity nel pannello',
+        subtitle: 'Il menu al clic conserva tutti i limiti disponibili.', use_markup: false,
+        model: Gtk.StringList.new(modeLabels),
+        selected: selectedAntigravityMode()});
+    antigravityWindow.connect('notify::selected', () => {
+        const mode = modes[antigravityWindow.selected];
+        if (mode && antigravityWindow.selected !== selectedAntigravityMode())
+            settings.set_string('antigravity-window', mode);
+    });
+    const antigravityModeSignal = settings.connect('changed::antigravity-window',
+        () => { antigravityWindow.selected = selectedAntigravityMode(); });
+    cleanups.push(() => settings.disconnect(antigravityModeSignal));
+    settings.bind('show-antigravity', antigravityWindow, 'sensitive', Gio.SettingsBindFlags.GET);
+    appearance.add(antigravityWindow);
+    const antigravityPartner = toggle(appearance, settings, 'show-antigravity-partner',
+        'Mostra Claude/GPT di Antigravity',
+        'Secondo indicatore arancione nel pannello per i modelli partner.');
+    settings.bind('show-antigravity', antigravityPartner, 'sensitive', Gio.SettingsBindFlags.GET);
     toggle(appearance, settings, 'provider-logos', 'Loghi dei provider',
         'Al posto dei nomi nel pannello.');
     toggle(appearance, settings, 'remaining', 'Mostra la percentuale rimanente',
         'Il menu mostra sempre la quota usata, come nelle pagine dei provider.');
-    const compact = toggle(appearance, settings, 'compact', 'Nomi compatti', 'Cl e Cx quando i loghi sono disattivati.');
+    const compact = toggle(appearance, settings, 'compact', 'Nomi compatti', 'Cl, Cx e Ag quando i loghi sono disattivati.');
     settings.bind('provider-logos', compact, 'sensitive',
         Gio.SettingsBindFlags.GET | Gio.SettingsBindFlags.INVERT_BOOLEAN);
     const positions = ['right', 'center', 'left'];
@@ -285,6 +332,8 @@ export function fillPreferences(window, settings, helper) {
     spin(polling, settings, 'codex-interval', 'Codex · secondi', 'Protocollo ufficiale app-server.', 30, 900, 30);
     spin(polling, settings, 'claude-interval', 'Claude · secondi',
         'Endpoint non documentato. Consigliati almeno 180 secondi.', 60, 1800, 60);
+    spin(polling, settings, 'antigravity-interval', 'Antigravity · secondi',
+        'Comando ufficiale agy -p /usage (sola lettura). Consigliati almeno 180 secondi.', 60, 1800, 60);
     const session = new Adw.ActionRow({title: 'Sessione Claude scaduta?',
         subtitle: 'Apri Claude Code o ripeti il login. QuotaBar legge le credenziali della CLI e non le modifica.', use_markup: false});
     polling.add(session);

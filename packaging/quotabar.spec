@@ -3,7 +3,7 @@
 Name:           quotabar
 Version:        %{quotabar_version}
 Release:        1
-Summary:        Claude and Codex subscription quotas in the GNOME panel
+Summary:        Claude, Codex and Antigravity subscription quotas in the GNOME panel
 License:        MIT AND CC0-1.0
 URL:            https://github.com/akkaz/quotabar
 Source0:        https://github.com/akkaz/quotabar/releases/download/v%{version}/quotabar-%{version}-source.tar.gz
@@ -27,7 +27,7 @@ Requires:       zenity
 Native GNOME panel indicator with account-wide subscription usage, reset
 countdowns, native preferences and account setup through official provider CLIs.
 No telemetry, hosted backend, credentials or inference requests are included.
-Requires user-installed Claude Code and/or Codex CLIs.
+Requires user-installed Claude Code, Codex and/or Antigravity CLIs.
 
 %prep
 %setup -q -n quotabar-%{version}
@@ -48,6 +48,7 @@ install -Dm644 packaging/quotabar.desktop %{buildroot}%{_datadir}/applications/q
 install -Dm644 packaging/quotabar.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/quotabar.svg
 install -Dm644 LICENSE %{buildroot}%{_licensedir}/%{name}/LICENSE
 install -Dm644 extension/icons/LICENSE-CC0.txt %{buildroot}%{_licensedir}/%{name}/LICENSE-CC0.txt
+install -Dm644 extension/icons/LICENSE-MIT-LobeHub.txt %{buildroot}%{_licensedir}/%{name}/LICENSE-MIT-LobeHub.txt
 install -Dm644 THIRD_PARTY_NOTICES.md %{buildroot}%{_docdir}/%{name}/THIRD_PARTY_NOTICES.md
 install -Dm644 README.md %{buildroot}%{_docdir}/%{name}/README.md
 install -Dm644 README.it.md %{buildroot}%{_docdir}/%{name}/README.it.md

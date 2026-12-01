@@ -3,11 +3,14 @@
   <schema id="org.gnome.shell.extensions.quotabar" path="/org/gnome/shell/extensions/quotabar/">
     <key name="show-codex" type="b"><default>true</default><summary>Mostra Codex</summary></key>
     <key name="show-claude" type="b"><default>true</default><summary>Mostra Claude</summary></key>
+    <key name="show-antigravity" type="b"><default>false</default><summary>Mostra Antigravity</summary></key>
+    <key name="show-antigravity-partner" type="b"><default>false</default><summary>Mostra anche Claude/GPT di Antigravity nel pannello</summary></key>
     <key name="provider-logos" type="b"><default>true</default><summary>Loghi dei provider al posto dei nomi</summary></key>
     <key name="show-bars" type="b"><default>true</default><summary>Mostra le barrette</summary></key>
     <key name="show-countdown" type="b"><default>true</default><summary>Tempo al reset nel pannello</summary></key>
     <key name="show-weekly" type="b"><default>true</default><summary>Mostra anche la finestra settimanale</summary></key>
     <key name="claude-window" type="s"><choices><choice value="both"/><choice value="five-hour"/><choice value="weekly"/></choices><default>'both'</default><summary>Finestre Claude nel pannello</summary></key>
+    <key name="antigravity-window" type="s"><choices><choice value="both"/><choice value="five-hour"/><choice value="weekly"/></choices><default>'weekly'</default><summary>Finestre Antigravity nel pannello</summary></key>
     <key name="color-available" type="s"><default>''</default><summary>Colore quota disponibile, #RRGGBB o vuoto per automatico</summary></key>
     <key name="color-warning" type="s"><default>''</default><summary>Colore quota in attenzione, #RRGGBB o vuoto per automatico</summary></key>
     <key name="color-critical" type="s"><default>''</default><summary>Colore quota quasi esaurita, #RRGGBB o vuoto per automatico</summary></key>
@@ -16,6 +19,7 @@
     <key name="position" type="s"><choices><choice value="right"/><choice value="center"/><choice value="left"/></choices><default>'right'</default><summary>Posizione nel pannello</summary></key>
     <key name="codex-interval" type="i"><range min="30" max="900"/><default>60</default><summary>Intervallo Codex, secondi</summary></key>
     <key name="claude-interval" type="i"><range min="60" max="1800"/><default>180</default><summary>Intervallo Claude, secondi</summary></key>
+    <key name="antigravity-interval" type="i"><range min="60" max="1800"/><default>180</default><summary>Intervallo Antigravity, secondi</summary></key>
     <key name="demo-mode" type="b"><default>false</default><summary>Dati dimostrativi, chiaramente etichettati</summary></key>
   </schema>
 </schemalist>

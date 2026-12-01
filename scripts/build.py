@@ -57,7 +57,7 @@ Architecture: all
 Maintainer: Gio Marco Baglioni <akkaz@users.noreply.github.com>
 Installed-Size: {size}
 Depends: gnome-shell (>= 48~), gnome-shell (<< 52~), gjs, python3 (>= 3.10), gir1.2-adw-1 (>= 1.4), gir1.2-gtk-4.0 (>= 4.10), libglib2.0-bin, x-terminal-emulator
-Description: Codex and Claude subscription usage in the GNOME top panel
+Description: Claude, Codex and Antigravity subscription usage in the GNOME top panel
  Native GNOME 48-51 indicator with usage bars, reset countdowns, account setup
  and automatic polling. Requires user-installed official provider CLIs.
  No telemetry, hosted backend, or credentials included.
